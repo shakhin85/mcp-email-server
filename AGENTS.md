@@ -186,3 +186,10 @@ Keep related files synchronized:
 - Frontend maintainers own generated-asset synchronization: keep temporary `frontend/dist/` ignored, but commit `mcp_email_server/web_ui/static/` and `frontend/embedded-assets.json` after `make frontend`; release builds must not be the first place these assets are generated.
 - Architecture, workflow, persistence, interface, or security-boundary changes: the single owning file under `spec/`, centralized delivery traceability, tests, and relevant published docs when implemented.
 - Quick-start changes: `README.md`, `docs/getting-started.md`, and `mkdocs.yml` when navigation changes.
+
+<!-- dgc-policy-v11 -->
+# Dual-Graph Context Policy
+
+Процедура не дублируется здесь: порядок вызовов и register_edit — `~/.claude/CLAUDE.md` § Dual-Graph;
+`graph_read` по одному файлу, confidence-caps, Context Store, Session End — `~/.claude/lazy-rules/memory.md`
+(хук инжектит при первом `graph_*`/forgetful-вызове).
