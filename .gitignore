@@ -145,4 +145,5 @@ config.toml
 local-reference/
 scratchpad/
 .codegraph/
+.dual-graph/
 .claude/
