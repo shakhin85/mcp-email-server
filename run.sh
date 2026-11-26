@@ -9,4 +9,7 @@ if [[ ! -f "$secret" ]]; then
   exit 1
 fi
 export MCP_EMAIL_SERVER_PASSWORD="$(<"$secret")"
-exec uv run --directory "$here" mcp-email-server stdio
+# strip_structured.py убирает outputSchema/structuredContent: иначе Code Mode (REPL)
+# отдаёт ответ JSON-строкой {"result": ...}, а не текстом content (SHA-1112).
+exec python3 -I "$HOME/.claude/tools/mcp-strip-structured/strip_structured.py" \
+  uv run --directory "$here" mcp-email-server stdio
