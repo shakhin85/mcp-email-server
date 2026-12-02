@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -11,6 +12,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from mcp.types import CallToolRequestParams
+
+from mcp_email_server import app as app_module
+from mcp_email_server.config import EmailServer
 
 SKILL_URI = "skill://mcp-email/SKILL.md"
 SKILL_BYTES = files("mcp_email_server").joinpath("mcp_skills", "mcp-email", "SKILL.md").read_bytes()
@@ -80,6 +85,23 @@ def test_tool_failure_text_reaches_the_client(request_modern: Request) -> None:
     [content] = result["content"]
     reason = content["text"].removeprefix("Error executing tool list_mailboxes").strip(": ")
     assert reason
+
+
+@pytest.mark.asyncio
+async def test_settings_validation_failure_names_fields_without_values(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def load_broken_settings(_query: object) -> None:
+        EmailServer.model_validate({"password": "PASSWORD_SENTINEL"})
+
+    monkeypatch.setattr(app_module, "list_mailboxes_query", load_broken_settings)
+    params = CallToolRequestParams(name="list_mailboxes", arguments={"account_name": "any"})
+    with caplog.at_level(logging.DEBUG):
+        result = await app_module.mcp._handle_call_tool(None, params)
+    assert result.is_error is True
+    assert "host" in result.content[0].text
+    assert "PASSWORD_SENTINEL" not in result.content[0].text
+    assert "PASSWORD_SENTINEL" not in caplog.text
 
 
 def test_skill_header_has_only_name_and_description() -> None:

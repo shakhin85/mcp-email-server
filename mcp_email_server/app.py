@@ -9,7 +9,7 @@ import anyio
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from mcp_email_server.application.accounts import AvailableAccount, EffectiveConfiguration
 from mcp_email_server.application.limits import APPLICATION_LIMITS
@@ -224,6 +224,9 @@ def _tool_with_readable_errors(
         async def call(*args: _Arguments.args, **kwargs: _Arguments.kwargs) -> _Outcome:
             try:
                 return await operation(*args, **kwargs)
+            except ValidationError as error:
+                fields = sorted({".".join(map(str, item["loc"])) for item in error.errors(include_input=False)})
+                raise ToolError(f"invalid {error.title} fields: {', '.join(fields)}") from None
             except Exception as error:
                 raise ToolError(str(error)) from error
 
