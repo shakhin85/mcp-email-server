@@ -1,11 +1,13 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
+from functools import wraps
 from importlib.metadata import version
-from typing import Annotated, Literal
+from typing import Annotated, Literal, ParamSpec, TypeVar
 
 import anyio
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
@@ -42,6 +44,7 @@ from mcp_email_server.emails.models import (
     MailboxInfo,
 )
 from mcp_email_server.runtime import close_application_runtime, get_application_runtime
+from mcp_email_server.usage_skills import UsageSkills
 
 MAX_IMAP_UID_CHARACTERS = len(str(APPLICATION_LIMITS.maximum_imap_uid))
 UidInput = Annotated[str, Field(max_length=MAX_IMAP_UID_CHARACTERS, pattern=r"^[1-9][0-9]*$")]
@@ -193,7 +196,7 @@ def _tagged_send_result(outcome: SendMutationOutcome) -> str:
 
 
 @asynccontextmanager
-async def _application_lifespan(_server: FastMCP) -> AsyncIterator[dict[str, object]]:
+async def _application_lifespan(_server: MCPServer) -> AsyncIterator[dict[str, object]]:
     try:
         yield {}
     finally:
@@ -201,45 +204,70 @@ async def _application_lifespan(_server: FastMCP) -> AsyncIterator[dict[str, obj
             await close_application_runtime()
 
 
-mcp = FastMCP("email", lifespan=_application_lifespan)
-# FastMCP 1.x does not expose its low-level server version in the constructor.
-mcp._mcp_server.version = version("mcp-email-server")  # pyright: ignore[reportPrivateUsage]
+mcp = MCPServer(
+    "email",
+    version=version("mcp-email-server"),
+    lifespan=_application_lifespan,
+    extensions=[UsageSkills(["mcp-email"])],
+)
+
+_Arguments = ParamSpec("_Arguments")
+_Outcome = TypeVar("_Outcome")
+_Operation = Callable[_Arguments, Awaitable[_Outcome]]
+
+
+def _tool_with_readable_errors(
+    *, description: str, annotations: ToolAnnotations
+) -> Callable[[_Operation[_Arguments, _Outcome]], _Operation[_Arguments, _Outcome]]:
+    def register(operation: _Operation[_Arguments, _Outcome]) -> _Operation[_Arguments, _Outcome]:
+        @wraps(operation)
+        async def call(*args: _Arguments.args, **kwargs: _Arguments.kwargs) -> _Outcome:
+            try:
+                return await operation(*args, **kwargs)
+            except Exception as error:
+                raise ToolError(str(error)) from error
+
+        mcp.tool(description=description, annotations=annotations)(call)
+        return operation
+
+    return register
+
 
 _READ_ONLY_LOCAL = ToolAnnotations(
-    readOnlyHint=True,
-    destructiveHint=False,
-    idempotentHint=True,
-    openWorldHint=False,
+    read_only_hint=True,
+    destructive_hint=False,
+    idempotent_hint=True,
+    open_world_hint=False,
 )
 _READ_ONLY_REMOTE = ToolAnnotations(
-    readOnlyHint=True,
-    destructiveHint=False,
-    idempotentHint=True,
-    openWorldHint=True,
+    read_only_hint=True,
+    destructive_hint=False,
+    idempotent_hint=True,
+    open_world_hint=True,
 )
 _NONDESTRUCTIVE_REMOTE_MUTATION = ToolAnnotations(
-    readOnlyHint=False,
-    destructiveHint=False,
-    idempotentHint=False,
-    openWorldHint=True,
+    read_only_hint=False,
+    destructive_hint=False,
+    idempotent_hint=False,
+    open_world_hint=True,
 )
 _IDEMPOTENT_REMOTE_MUTATION = ToolAnnotations(
-    readOnlyHint=False,
-    destructiveHint=False,
-    idempotentHint=True,
-    openWorldHint=True,
+    read_only_hint=False,
+    destructive_hint=False,
+    idempotent_hint=True,
+    open_world_hint=True,
 )
 _DESTRUCTIVE_REMOTE_MUTATION = ToolAnnotations(
-    readOnlyHint=False,
-    destructiveHint=True,
-    idempotentHint=False,
-    openWorldHint=True,
+    read_only_hint=False,
+    destructive_hint=True,
+    idempotent_hint=False,
+    open_world_hint=True,
 )
 _FILESYSTEM_WRITE = ToolAnnotations(
-    readOnlyHint=False,
-    destructiveHint=True,
-    idempotentHint=False,
-    openWorldHint=True,
+    read_only_hint=False,
+    destructive_hint=True,
+    idempotent_hint=False,
+    open_world_hint=True,
 )
 
 
@@ -251,7 +279,7 @@ async def get_account(account_name: str) -> AvailableAccount | None:
     return get_application_runtime().accounts.discover_one(account_name)
 
 
-@mcp.tool(
+@_tool_with_readable_errors(
     description=(
         "List configured accounts as stable non-secret capability records. Use only accounts with "
         "can_receive=true for mail reads and can_send=true for send_email. If the result is empty, ask the "
@@ -263,7 +291,7 @@ async def list_available_accounts() -> AccountDiscoveryResult:
     return list_effective_accounts()
 
 
-@mcp.tool(
+@_tool_with_readable_errors(
     description="List email metadata (email_id, subject, sender, recipients, date) without body content. Returns email_id for use with get_emails_content.",
     annotations=_READ_ONLY_REMOTE,
 )
@@ -382,7 +410,7 @@ async def list_emails_metadata(
     )
 
 
-@mcp.tool(
+@_tool_with_readable_errors(
     description=(
         "Get the full content (including body and reply-thread headers) of one or more emails by their email_id. "
         "Use list_emails_metadata first. This tool is non-read-only because mark_as_read=true changes remote flags."
@@ -450,7 +478,7 @@ async def get_emails_content(
     )
 
 
-@mcp.tool(
+@_tool_with_readable_errors(
     description=(
         "List the configured recipient allowlist — the addresses that send_email is permitted to "
         "send to and save_to_mailbox is permitted to address. Returns an empty list when unrestricted."
@@ -461,7 +489,7 @@ async def list_allowed_recipients() -> PolicyDiscoveryResult:
     return list(effective_configuration().allowed_recipients)
 
 
-@mcp.tool(
+@_tool_with_readable_errors(
     description=(
         "List the configured inbound sender allowlist — the address patterns whose mail the server "
         "will read or act on. When configured, only these senders' mail is visible to the read tools "
@@ -476,7 +504,7 @@ async def list_allowed_senders() -> PolicyDiscoveryResult:
     return list(effective_configuration().allowed_senders)
 
 
-@mcp.tool(
+@_tool_with_readable_errors(
     description=(
         "Send one email using the specified account. Supports reply threading. Partial or ambiguous SMTP "
         "delivery reports per-recipient succeeded/failed/unknown status and reports the independent Sent-copy "
@@ -598,7 +626,7 @@ async def send_email(
     return f"Email delivery [{_tagged_send_result(outcome)}]"
 
 
-@mcp.tool(
+@_tool_with_readable_errors(
     description="Compose an email and save it to an IMAP folder (e.g., Drafts). "
     "Shares recipient, body, attachment, and threading parameters with send_email; "
     "adds mailbox and flags, and does not support reply_to. "
@@ -727,7 +755,7 @@ async def save_to_mailbox(
     return f"Email save [{outcome.status}{detail}: {target}; Message-Id: {outcome.message_id}{warning}]"
 
 
-@mcp.tool(
+@_tool_with_readable_errors(
     description=(
         "Delete one or more emails by email_id using target-scoped UID EXPUNGE. Use list_emails_metadata first. "
         "Partial or ambiguous effects report per-ID succeeded/failed/unknown status and are not retried automatically."
@@ -762,7 +790,7 @@ async def delete_emails(
     return f"Delete result [{_tagged_batch_result(outcome)}]"
 
 
-@mcp.tool(
+@_tool_with_readable_errors(
     description=(
         "Add or remove approved IMAP flags on one or more emails by email_id. Supported flags are \\Seen, "
         "\\Flagged, \\Answered, and \\Draft; \\Deleted and provider-specific keywords are not supported. "
@@ -814,7 +842,7 @@ async def set_email_flags(
     return f"Set-flags result [{_tagged_batch_result(outcome)}]"
 
 
-@mcp.tool(
+@_tool_with_readable_errors(
     description=(
         "Mark one or more emails as read by email_id. This is the common-workflow equivalent of adding \\Seen "
         "with set_email_flags. Use list_emails_metadata first. Partial or ambiguous effects report per-ID "
@@ -850,7 +878,7 @@ async def mark_emails_as_read(
     return f"Mark-read result [{_tagged_batch_result(outcome)}]"
 
 
-@mcp.tool(
+@_tool_with_readable_errors(
     description=(
         "Move one or more emails between IMAP folders by email_id. Use list_emails_metadata and list_mailboxes "
         "first. Partial or ambiguous effects report per-ID succeeded/failed/unknown status and are not retried."
@@ -894,7 +922,7 @@ async def move_emails(
     return f"Move result [{_tagged_batch_result(outcome)}]"
 
 
-@mcp.tool(
+@_tool_with_readable_errors(
     description="Archive one or more emails by moving them to the account's Archive folder, "
     "auto-detected via the RFC 6154 \\Archive flag (falling back to common names like Archive or "
     "[Gmail]/All Mail). Use list_emails_metadata first. Partial or ambiguous effects report per-ID "
@@ -929,7 +957,7 @@ async def archive_emails(
     return f"Archive result [{_tagged_batch_result(outcome.batch)}; mailbox: {outcome.archive_mailbox}]"
 
 
-@mcp.tool(
+@_tool_with_readable_errors(
     description="List available mailboxes/folders for an email account. Returns folder names, hierarchy delimiters, and flags. Useful for discovering folder names before moving emails.",
     annotations=_READ_ONLY_REMOTE,
 )
@@ -959,7 +987,7 @@ async def list_mailboxes(
     )
 
 
-@mcp.tool(
+@_tool_with_readable_errors(
     description="Download an email attachment. By default it is saved with a safe randomized name under the current user's Downloads/mcp-email-server directory; an explicit destination path remains supported. This feature must be explicitly enabled in settings (enable_attachment_download=true) due to security considerations.",
     annotations=_FILESYSTEM_WRITE,
 )

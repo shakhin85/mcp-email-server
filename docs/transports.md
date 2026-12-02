@@ -92,7 +92,7 @@ Start the legacy SSE transport with:
 mcp-email-server sse --host localhost --port 9557
 ```
 
-With the default host and port, the FastMCP endpoints are:
+With the default host and port, the MCP SDK endpoints are:
 
 ```text
 SSE stream:      http://localhost:9557/sse
@@ -182,7 +182,7 @@ explicit allowlists behind containers and reverse proxies.
 
 ## Reverse proxies
 
-Preserve the FastMCP endpoint paths through the proxy: `/sse` and `/messages/`
+Preserve the MCP SDK endpoint paths through the proxy: `/sse` and `/messages/`
 for SSE, or `/mcp` for Streamable HTTP. These are the current SDK defaults
 because this project does not override the path settings.
 

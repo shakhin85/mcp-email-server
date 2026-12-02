@@ -205,23 +205,16 @@ async def test_raw_stdio_redacts_malformed_utf8_json_and_oversized_frames_then_r
     oversized_sentinel = b"OVERSIZED_SECRET_SENTINEL"
     async with _server(tmp_path) as server:
         await server.send_bytes(utf8_sentinel + b"-\xff\n")
-        malformed_utf8 = await server.read()
-        assert malformed_utf8["method"] == "notifications/message"
-
         await server.send_bytes(json_sentinel + b"-not-json\n")
-        malformed_json = await server.read()
-        assert malformed_json["method"] == "notifications/message"
-
         padding = b"x" * (STDIO_FRAME_BYTES - len(oversized_sentinel) + 1)
         await server.send_bytes(oversized_sentinel + padding + b"\n")
-        oversized = await server.read()
-        assert oversized["method"] == "notifications/message"
 
         await server.initialize()
         await server.send({"jsonrpc": "2.0", "id": 6, "method": "ping", "params": {}})
         assert (await server.response(6))["result"] == {}
         await server.close_stdin()
         assert await server.wait() == 0
+        assert [frame.get("id") for frame in server.frames] == [1, 6]
 
     diagnostics = server.stderr()
     assert utf8_sentinel not in diagnostics
@@ -376,14 +369,13 @@ async def test_raw_stdio_cancellation_reaches_tool_and_session_remains_usable(tm
             "method": "notifications/cancelled",
             "params": {"requestId": 40, "reason": "raw acceptance cancellation"},
         })
-        cancelled = await server.response(40)
-        assert cancelled["error"]["message"] == "Request cancelled"
         await _wait_for_path(tmp_path / "cancelled")
 
         await server.send({"jsonrpc": "2.0", "id": 41, "method": "ping", "params": {}})
         assert (await server.response(41))["result"] == {}
         await server.close_stdin()
         assert await server.wait() == 0
+        assert 40 not in [frame.get("id") for frame in server.frames]
 
     artifact = Path((tmp_path / "artifact-path").read_text(encoding="utf-8"))
     assert not artifact.exists()

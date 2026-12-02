@@ -1,13 +1,14 @@
 import pytest
+from typer.testing import CliRunner
 
 from mcp_email_server.app import mcp
 from mcp_email_server.cli import (
     WILDCARD_IPV4_BIND_HOST,
     _build_transport_security_settings,
-    _configure_http_transport,
     _expand_allowed_hosts,
     _expand_allowed_origins,
     _split_csv,
+    app,
 )
 
 
@@ -111,22 +112,19 @@ def test_transport_security_defaults_include_named_host(monkeypatch):
     assert "http://mcp-email-server:*" in settings.allowed_origins
 
 
-def test_configure_http_transport_updates_mcp_settings(monkeypatch):
+@pytest.mark.parametrize("transport", ["sse", "streamable-http"])
+def test_http_command_passes_bind_address_and_transport_security(monkeypatch, transport):
     monkeypatch.setenv("MCP_ALLOWED_HOSTS", "mcp-email-server:*")
     monkeypatch.setenv("MCP_ALLOWED_ORIGINS", "http://mcp-email-server:*")
+    started = []
+    monkeypatch.setattr(mcp, "run", lambda **options: started.append(options))
 
-    original_host = mcp.settings.host
-    original_port = mcp.settings.port
-    original_transport_security = mcp.settings.transport_security
+    result = CliRunner().invoke(app, [transport, "--host", WILDCARD_IPV4_BIND_HOST, "--port", "9557"])
 
-    try:
-        _configure_http_transport(WILDCARD_IPV4_BIND_HOST, 9557)
-
-        assert mcp.settings.host == WILDCARD_IPV4_BIND_HOST
-        assert mcp.settings.port == 9557
-        assert mcp.settings.transport_security.allowed_hosts == ["mcp-email-server:*"]
-        assert mcp.settings.transport_security.allowed_origins == ["http://mcp-email-server:*"]
-    finally:
-        mcp.settings.host = original_host
-        mcp.settings.port = original_port
-        mcp.settings.transport_security = original_transport_security
+    assert result.exit_code == 0, result.output
+    [options] = started
+    assert options["transport"] == transport
+    assert options["host"] == WILDCARD_IPV4_BIND_HOST
+    assert options["port"] == 9557
+    assert options["transport_security"].allowed_hosts == ["mcp-email-server:*"]
+    assert options["transport_security"].allowed_origins == ["http://mcp-email-server:*"]

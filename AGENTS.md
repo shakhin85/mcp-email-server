@@ -10,7 +10,7 @@ Canonical repository:
 
 Primary repository areas:
 
-- `mcp_email_server/app.py` — FastMCP server, resources, tools, and tool visibility.
+- `mcp_email_server/app.py` — MCPServer (SDK mcp 2.x), resources, tools, and tool visibility.
 - `mcp_email_server/cli.py` — stdio, SSE, Streamable HTTP, UI, reset, and credential migration commands.
 - `mcp_email_server/config.py` — TOML settings, environment composition, account models, and persistence.
 - `mcp_email_server/keyring_store.py` — operating system keyring integration.

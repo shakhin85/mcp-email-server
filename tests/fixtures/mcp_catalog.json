@@ -1582,7 +1582,13 @@
             }
         }
     ],
-    "resources": [],
+    "resources": [
+        {
+            "name": "mcp-email",
+            "uri": "skill://mcp-email/SKILL.md",
+            "mimeType": "text/markdown"
+        }
+    ],
     "resource_templates": [
         {
             "name": "get_account",

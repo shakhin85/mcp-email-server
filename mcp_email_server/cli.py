@@ -176,12 +176,6 @@ def _build_transport_security_settings(host: str, port: int) -> TransportSecurit
     )
 
 
-def _configure_http_transport(host: str, port: int) -> None:
-    mcp.settings.host = host
-    mcp.settings.port = port
-    mcp.settings.transport_security = _build_transport_security_settings(host, port)
-
-
 def _json_requested() -> bool:
     context = click.get_current_context(silent=True)
     return bool(context is not None and context.params.get("json_output", False))
@@ -1263,8 +1257,12 @@ def sse(
 ) -> None:
     """Run the compatibility SSE transport with explicit HTTP trust boundaries."""
     _validate_managed_runtime()
-    _configure_http_transport(host, port)
-    mcp.run(transport="sse")
+    mcp.run(
+        transport="sse",
+        host=host,
+        port=port,
+        transport_security=_build_transport_security_settings(host, port),
+    )
 
 
 @app.command()
@@ -1280,8 +1278,12 @@ def streamable_http(
 ) -> None:
     """Run the compatibility Streamable HTTP transport with explicit trust boundaries."""
     _validate_managed_runtime()
-    _configure_http_transport(host, port)
-    mcp.run(transport="streamable-http")
+    mcp.run(
+        transport="streamable-http",
+        host=host,
+        port=port,
+        transport_security=_build_transport_security_settings(host, port),
+    )
 
 
 @app.command()

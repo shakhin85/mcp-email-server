@@ -13,7 +13,6 @@ import time
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import timedelta
 from email import policy
 from email.message import EmailMessage, Message
 from email.parser import BytesParser
@@ -218,9 +217,9 @@ def _text_content(result: Any) -> str:
 
 async def _call_tool(session: ClientSession, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     result = await session.call_tool(name, arguments=arguments)
-    assert result.isError is not True, f"{name} failed: {_text_content(result)}"
-    assert result.structuredContent is not None, f"{name} returned no structured content"
-    return result.structuredContent
+    assert result.is_error is not True, f"{name} failed: {_text_content(result)}"
+    assert result.structured_content is not None, f"{name} returned no structured content"
+    return result.structured_content
 
 
 async def _metadata_for_subject_in_mailbox(
@@ -335,7 +334,7 @@ async def test_managed_cli_setup_restart_and_stdio_list_mailboxes_against_greenm
         async with ClientSession(
             read_stream,
             write_stream,
-            read_timeout_seconds=timedelta(seconds=15),
+            read_timeout_seconds=15,
         ) as session:
             await session.initialize()
             accounts = await _call_tool(session, "list_available_accounts", {})
@@ -454,7 +453,7 @@ async def test_managed_cli_setup_restart_and_stdio_list_mailboxes_against_greenm
                 "mark_emails_as_read",
                 arguments={"account_name": "alice-managed", "email_ids": ["01"]},
             )
-            assert invalid.isError is True
+            assert invalid.is_error is True
             validation_error = _text_content(invalid)
             assert "email_ids.0" in validation_error
             assert "pattern" in validation_error.lower()
@@ -467,19 +466,19 @@ async def test_managed_cli_setup_restart_and_stdio_list_mailboxes_against_greenm
                 ["account", "disable", "alice-managed", "--expected-revision", "3"],
             )
             denied = await session.call_tool("list_mailboxes", arguments={"account_name": "alice-managed"})
-            assert denied.isError is True
+            assert denied.is_error is True
             assert "not found" in _text_content(denied).lower()
             denied_metadata = await session.call_tool(
                 "list_emails_metadata",
                 arguments={"account_name": "alice-managed"},
             )
-            assert denied_metadata.isError is True
+            assert denied_metadata.is_error is True
             assert "not found" in _text_content(denied_metadata).lower()
             denied_mutation = await session.call_tool(
                 "mark_emails_as_read",
                 arguments={"account_name": "alice-managed", "email_ids": [managed_uid]},
             )
-            assert denied_mutation.isError is True
+            assert denied_mutation.is_error is True
             assert "not found" in _text_content(denied_mutation).lower()
 
             # Credential detachment, replacement, re-enable, active update, and
@@ -543,7 +542,7 @@ async def test_managed_cli_setup_restart_and_stdio_list_mailboxes_against_greenm
                 ],
             )
             removed = await session.call_tool("list_mailboxes", arguments={"account_name": "alice-managed-updated"})
-            assert removed.isError is True
+            assert removed.is_error is True
             assert "not found" in _text_content(removed).lower()
 
 
@@ -614,7 +613,7 @@ async def test_explicit_legacy_import_preview_apply_and_managed_stdio_against_gr
         async with ClientSession(
             read_stream,
             write_stream,
-            read_timeout_seconds=timedelta(seconds=15),
+            read_timeout_seconds=15,
         ) as session:
             await session.initialize()
             accounts = await _call_tool(session, "list_available_accounts", {})
@@ -728,7 +727,7 @@ async def test_metadata_index_paging_fallback_and_restart_reuse_against_greenmai
             async with ClientSession(
                 read_stream,
                 write_stream,
-                read_timeout_seconds=timedelta(seconds=15),
+                read_timeout_seconds=15,
             ) as session:
                 await session.initialize()
                 first = await _call_tool(
@@ -784,7 +783,7 @@ async def test_metadata_index_paging_fallback_and_restart_reuse_against_greenmai
                         "list_emails_metadata",
                         arguments={"account_name": "bob", "page_size": 101},
                     )
-                    assert invalid.isError is True
+                    assert invalid.is_error is True
                 return coverage[2], first
 
     first_observed_at, first_page = await exercise_session(verify_filters=True)
@@ -833,11 +832,11 @@ async def test_current_stdio_server_against_greenmail(tmp_path: Path) -> None:
         async with ClientSession(
             read_stream,
             write_stream,
-            read_timeout_seconds=timedelta(seconds=15),
+            read_timeout_seconds=15,
         ) as session:
             initialized = await session.initialize()
-            assert initialized.serverInfo.name == "email"
-            assert initialized.serverInfo.version == importlib.metadata.version("mcp-email-server")
+            assert initialized.server_info.name == "email"
+            assert initialized.server_info.version == importlib.metadata.version("mcp-email-server")
 
             tools = await session.list_tools()
             tool_names = {tool.name for tool in tools.tools}
@@ -923,7 +922,7 @@ async def test_current_stdio_server_against_greenmail(tmp_path: Path) -> None:
                     "body": "Recipient policy must reject before SMTP",
                 },
             )
-            assert denied_send.isError is True
+            assert denied_send.is_error is True
             assert "not in allowlist" in _text_content(denied_send)
             assert _find_message(BOB, "INBOX", denied_subject) is None
             assert _find_message(ALICE, "Sent", denied_subject) is None

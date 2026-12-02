@@ -363,17 +363,21 @@ class TestMcpTools:
     async def test_complete_mcp_catalog_matches_exact_fixture(self):
         """Names, descriptions, schemas, annotations, prompts, and resources stay explicit."""
         actual = {
-            "tools": [tool.model_dump(mode="json", exclude_none=True) for tool in await app_module.mcp.list_tools()],
+            "tools": [
+                tool.model_dump(mode="json", by_alias=True, exclude_none=True)
+                for tool in await app_module.mcp.list_tools()
+            ],
             "resources": [
-                resource.model_dump(mode="json", exclude_none=True)
+                resource.model_dump(mode="json", by_alias=True, exclude_none=True)
                 for resource in await app_module.mcp.list_resources()
             ],
             "resource_templates": [
-                template.model_dump(mode="json", exclude_none=True)
+                template.model_dump(mode="json", by_alias=True, exclude_none=True)
                 for template in await app_module.mcp.list_resource_templates()
             ],
             "prompts": [
-                prompt.model_dump(mode="json", exclude_none=True) for prompt in await app_module.mcp.list_prompts()
+                prompt.model_dump(mode="json", by_alias=True, exclude_none=True)
+                for prompt in await app_module.mcp.list_prompts()
             ],
         }
         expected = json.loads((Path(__file__).parent / "fixtures" / "mcp_catalog.json").read_text(encoding="utf-8"))
@@ -383,7 +387,7 @@ class TestMcpTools:
 
     @pytest.mark.asyncio
     async def test_mcp_schemas_advertise_central_string_and_collection_limits(self):
-        tools = {tool.name: tool.inputSchema["properties"] for tool in await app_module.mcp.list_tools()}
+        tools = {tool.name: tool.input_schema["properties"] for tool in await app_module.mcp.list_tools()}
         for properties in tools.values():
             account_name = properties.get("account_name")
             if account_name is not None:
@@ -1085,7 +1089,8 @@ async def test_account_discovery_text_and_structured_content_are_consistent() ->
         ),
     ]
     with patch("mcp_email_server.app.list_effective_accounts", return_value=accounts):
-        content, structured = await app_module.mcp.call_tool("list_available_accounts", {})
+        result = await app_module.mcp.call_tool("list_available_accounts", {})
+    content, structured = result.content, result.structured_content
 
     assert structured == {"result": [account.model_dump(mode="json") for account in accounts]}
     assert all(isinstance(block, TextContent) for block in content)
@@ -1097,21 +1102,21 @@ async def test_tool_annotations_expose_agent_safety_and_retry_hints() -> None:
     tools = {tool.name: tool for tool in await app_module.mcp.list_tools()}
 
     assert tools["list_available_accounts"].annotations is not None
-    assert tools["list_available_accounts"].annotations.model_dump(exclude_none=True) == {
+    assert tools["list_available_accounts"].annotations.model_dump(by_alias=True, exclude_none=True) == {
         "readOnlyHint": True,
         "destructiveHint": False,
         "idempotentHint": True,
         "openWorldHint": False,
     }
     assert tools["send_email"].annotations is not None
-    assert tools["send_email"].annotations.model_dump(exclude_none=True) == {
+    assert tools["send_email"].annotations.model_dump(by_alias=True, exclude_none=True) == {
         "readOnlyHint": False,
         "destructiveHint": False,
         "idempotentHint": False,
         "openWorldHint": True,
     }
     assert tools["delete_emails"].annotations is not None
-    assert tools["delete_emails"].annotations.model_dump(exclude_none=True) == {
+    assert tools["delete_emails"].annotations.model_dump(by_alias=True, exclude_none=True) == {
         "readOnlyHint": False,
         "destructiveHint": True,
         "idempotentHint": False,

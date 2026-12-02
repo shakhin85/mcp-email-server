@@ -13,7 +13,7 @@ import anyio
 from anyio.abc import ObjectReceiveStream, ObjectSendStream
 from anyio.streams.memory import MemoryObjectReceiveStream, MemoryObjectSendStream
 from mcp import types
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from mcp.shared.message import SessionMessage
 
 from mcp_email_server.application.limits import APPLICATION_LIMITS
@@ -123,7 +123,7 @@ async def _stdin_reader(
                     raise TypeError("Bounded stdio reader returned an invalid frame type")
                 try:
                     text = raw.decode("utf-8", errors="strict")
-                    message = types.JSONRPCMessage.model_validate_json(text)
+                    message = types.jsonrpc_message_adapter.validate_json(text, by_name=False)
                 except (UnicodeDecodeError, ValueError):
                     await send_stream.send(ValueError("Invalid or oversized JSON-RPC frame"))
                     continue
@@ -155,28 +155,28 @@ async def _stdout_writer(
 ) -> None:
     async with receive_stream:
         async for session_message in receive_stream:
-            payload = session_message.message.model_dump_json(by_alias=True, exclude_none=True).encode("utf-8") + b"\n"
+            payload = session_message.message.model_dump_json(by_alias=True, exclude_unset=True).encode("utf-8") + b"\n"
             await _write_payload(file_descriptor, payload, use_readiness=use_readiness)
 
 
 async def _run_server(
-    server: FastMCP,
+    server: MCPServer,
     read_stream: MemoryObjectReceiveStream[SessionMessage | Exception],
     write_stream: MemoryObjectSendStream[SessionMessage],
     done: anyio.Event,
 ) -> None:
     try:
         async with read_stream, write_stream:
-            await server._mcp_server.run(  # pyright: ignore[reportPrivateUsage]
+            await server._lowlevel_server.run(  # pyright: ignore[reportPrivateUsage]
                 read_stream,
                 write_stream,
-                server._mcp_server.create_initialization_options(),  # pyright: ignore[reportPrivateUsage]
+                server._lowlevel_server.create_initialization_options(),  # pyright: ignore[reportPrivateUsage]
             )
     finally:
         done.set()
 
 
-async def run_bounded_stdio_async(server: FastMCP) -> None:
+async def run_bounded_stdio_async(server: MCPServer) -> None:
     """Serve newline-delimited MCP frames with bounded, cancellation-aware I/O."""
     stdin_descriptor = sys.stdin.fileno()
     stdout_descriptor = sys.stdout.fileno()
@@ -213,6 +213,6 @@ async def run_bounded_stdio_async(server: FastMCP) -> None:
                 os.set_blocking(stdout_descriptor, original_blocking[1])
 
 
-def run_bounded_stdio(server: FastMCP) -> None:
+def run_bounded_stdio(server: MCPServer) -> None:
     """Run the bounded stdio adapter from the synchronous CLI."""
     anyio.run(run_bounded_stdio_async, server)
