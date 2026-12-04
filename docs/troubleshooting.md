@@ -396,13 +396,13 @@ for each such failure, and for each message that `get_emails_content` returns in
 Provider failure operation=metadata error=TimeoutError stage=select connection_lost=False elapsed_seconds=20.01
 ```
 
-| Record                                        | Meaning                                                      |
-| --------------------------------------------- | ------------------------------------------------------------ |
-| `error=TimeoutError connection_lost=False`    | The server kept the connection open but did not answer.      |
-| `connection_lost=True`                        | The connection closed before the command was answered.       |
-| `error=ImapAuthenticationError stage=login`   | The server rejected the login.                               |
-| `stage=connect`                               | The failure happened before the server greeting.             |
-| `stage=none`                                  | No IMAP connection was opened, for example an SMTP failure.  |
+| Record                                      | Meaning                                                     |
+| ------------------------------------------- | ----------------------------------------------------------- |
+| `error=TimeoutError connection_lost=False`  | The server kept the connection open but did not answer.     |
+| `connection_lost=True`                      | The connection closed before the command was answered.      |
+| `error=ImapAuthenticationError stage=login` | The server rejected the login.                              |
+| `stage=connect`                             | The failure happened before the server greeting.            |
+| `stage=none`                                | No IMAP connection was opened, for example an SMTP failure. |
 
 Other `stage` values are the last IMAP command sent, such as `select`, `search`,
 or `fetch`. `elapsed_seconds` includes the closing `LOGOUT`, which can wait for its

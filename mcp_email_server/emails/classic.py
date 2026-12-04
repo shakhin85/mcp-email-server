@@ -73,7 +73,7 @@ from mcp_email_server.emails.models import (
     EmailMetadataPageResponse,
     MailboxInfo,
 )
-from mcp_email_server.emails.provider_call_trace import current_provider_call, ignore_connection_loss
+from mcp_email_server.emails.provider_call_trace import current_provider_call
 from mcp_email_server.log import logger
 
 # Maximum body length before truncation (characters)
@@ -789,7 +789,6 @@ def _discard_imap_after_sync_failure(
     protocol = imap.protocol
     if protocol is None:
         return
-    protocol.conn_lost_cb = ignore_connection_loss
     transport = protocol.transport
     if transport is not None:
         with suppress(Exception):
@@ -811,7 +810,6 @@ def _discard_imap_after_id_failure(
     protocol = imap.protocol
     if protocol is None:
         return
-    protocol.conn_lost_cb = ignore_connection_loss
     transport = protocol.transport
     if transport is not None:
         with suppress(Exception):
@@ -1255,7 +1253,6 @@ class EmailClient:
         """Close a connection that failed before ownership reached a caller."""
         protocol = imap.protocol
         if protocol is not None and protocol.transport is not None:
-            protocol.conn_lost_cb = ignore_connection_loss
             with suppress(Exception):
                 protocol.transport.close()
         client_task = imap._client_task

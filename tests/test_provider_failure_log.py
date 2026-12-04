@@ -203,7 +203,7 @@ async def test_content_failure_hidden_in_failed_ids_is_logged(failure_records: l
     assert "operation=get_content error=TimeoutError stage=select" in _only_record(failure_records)
 
 
-async def test_local_abort_after_search_timeout_is_not_a_lost_connection(failure_records: list[str]) -> None:
+async def test_search_timeout_is_not_a_lost_connection(failure_records: list[str]) -> None:
     async with _imap_server("UID", "hang") as port:
         with pytest.raises(MetadataProviderError, match="provider_failure"):
             await ClassicMetadataProvider(_handler(port)).list_metadata(
