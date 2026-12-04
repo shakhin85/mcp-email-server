@@ -31,19 +31,22 @@ from mcp_email_server.application.mutations import (
 from mcp_email_server.config import EmailSettings, Settings
 from mcp_email_server.emails.account_format import apply_account_format
 from mcp_email_server.emails.classic import ClassicEmailHandler, _validate_flags
+from mcp_email_server.emails.provider_call_trace import begin_provider_call
 from mcp_email_server.metadata_index import MetadataIndex, MetadataIndexError
 
 _T = TypeVar("_T")
 
 
 async def _bounded_mutation_call(awaitable: Awaitable[_T]) -> _T:
+    trace = begin_provider_call("mutation")
     try:
         return await awaitable
     except asyncio.CancelledError:
         raise
     except (ValueError, PermissionError):
         raise
-    except Exception:
+    except Exception as exc:
+        trace.log_failure(exc)
         raise MutationProviderError("provider_failure: mutation provider request failed") from None
 
 

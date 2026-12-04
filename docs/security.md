@@ -96,6 +96,11 @@ does not enable a message-content dump. MCP send results may expose only reviewe
 fixed delivery tags; an unrecognized detail is omitted rather than copied from a
 provider response.
 
+IMAP `Provider failure` records contain only a fixed operation name, the exception
+type name, the last IMAP command name, a connection-loss flag, and the elapsed time.
+They never include exception text, provider response text, credentials, addresses,
+mailbox names, or message content.
+
 ## Managed credential storage
 
 Managed mode never falls back to TOML plaintext. Its default managed secret

@@ -386,6 +386,29 @@ have succeeded. Do not resend; inspect the provider-managed Sent folder, disable
 the extra copy when the provider already saves one, or use an IMAP endpoint that
 supports `ENABLE` with `UTF8=ACCEPT`/`UTF8=ONLY`.
 
+## A tool returns `provider_failure`
+
+The tool result omits the cause. The server writes one `WARNING` record to stderr
+for each such failure, and for each message that `get_emails_content` returns in
+`failed_ids` because of an exception:
+
+```text
+Provider failure operation=metadata error=TimeoutError stage=select connection_lost=False elapsed_seconds=20.01
+```
+
+| Record                                        | Meaning                                                      |
+| --------------------------------------------- | ------------------------------------------------------------ |
+| `error=TimeoutError connection_lost=False`    | The server kept the connection open but did not answer.      |
+| `connection_lost=True`                        | The connection closed before the command was answered.       |
+| `error=ImapAuthenticationError stage=login`   | The server rejected the login.                               |
+| `stage=connect`                               | The failure happened before the server greeting.             |
+| `stage=none`                                  | No IMAP connection was opened, for example an SMTP failure.  |
+
+Other `stage` values are the last IMAP command sent, such as `select`, `search`,
+or `fetch`. `elapsed_seconds` includes the closing `LOGOUT`, which can wait for its
+own timeout. A dropped connection is also reported as `TimeoutError`, so check
+`connection_lost` first.
+
 ## IMAP reports a malformed `ID` command
 
 `mcp-email-server` sends at most one compact RFC 2971 `ID` command after login,

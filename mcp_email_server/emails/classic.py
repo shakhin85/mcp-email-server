@@ -73,6 +73,7 @@ from mcp_email_server.emails.models import (
     EmailMetadataPageResponse,
     MailboxInfo,
 )
+from mcp_email_server.emails.provider_call_trace import current_provider_call, ignore_connection_loss
 from mcp_email_server.log import logger
 
 # Maximum body length before truncation (characters)
@@ -788,6 +789,7 @@ def _discard_imap_after_sync_failure(
     protocol = imap.protocol
     if protocol is None:
         return
+    protocol.conn_lost_cb = ignore_connection_loss
     transport = protocol.transport
     if transport is not None:
         with suppress(Exception):
@@ -809,6 +811,7 @@ def _discard_imap_after_id_failure(
     protocol = imap.protocol
     if protocol is None:
         return
+    protocol.conn_lost_cb = ignore_connection_loss
     transport = protocol.transport
     if transport is not None:
         with suppress(Exception):
@@ -896,6 +899,9 @@ async def _uid_search_with_literals(  # noqa: C901 - explicit synchronizing-comm
         on_write_failure=lambda failed: _discard_imap_after_sync_failure(imap, failed),
         timeout=imap.timeout,
     )
+    trace = current_provider_call()
+    if trace is not None:
+        trace.stage = "search"
 
     try:
         if protocol.pending_sync_command is not None:
@@ -1249,6 +1255,7 @@ class EmailClient:
         """Close a connection that failed before ownership reached a caller."""
         protocol = imap.protocol
         if protocol is not None and protocol.transport is not None:
+            protocol.conn_lost_cb = ignore_connection_loss
             with suppress(Exception):
                 protocol.transport.close()
         client_task = imap._client_task
@@ -1263,6 +1270,9 @@ class EmailClient:
         server: EmailServer,
     ) -> aioimaplib.IMAP4_SSL | aioimaplib.IMAP4:
         """Wait for greeting and optionally STARTTLS-upgrade an IMAP connection."""
+        trace = current_provider_call()
+        if trace is not None:
+            trace.watch_imap(imap)
         try:
             await imap._client_task
             await imap.wait_hello_from_server()

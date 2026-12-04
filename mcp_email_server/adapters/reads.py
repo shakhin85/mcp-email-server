@@ -31,6 +31,7 @@ from mcp_email_server.emails.models import (
     EmailContentBatchResponse,
     MailboxInfo,
 )
+from mcp_email_server.emails.provider_call_trace import begin_provider_call
 from mcp_email_server.windows_security import (
     WindowsSecurityError,
     preflight_artifact_destination,
@@ -46,11 +47,13 @@ class ClassicReadProvider:
         self._handler = handler
 
     async def list_mailboxes(self, query: ListMailboxesQuery) -> list[MailboxInfo]:
+        trace = begin_provider_call("list_mailboxes")
         try:
             return await self._handler.list_mailboxes(query.pattern, query.reference)
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception as exc:
+            trace.log_failure(exc)
             raise ReadProviderError("provider_failure: mailbox discovery failed") from None
 
     async def get_content(
@@ -63,6 +66,7 @@ class ClassicReadProvider:
         aggregate_body_bytes = 0
         aggregate_header_bytes = 0
         for email_id in query.email_ids:
+            trace = begin_provider_call("get_content")
             try:
                 email_data = await self._handler.incoming_client.get_email_body_by_id(
                     email_id,
@@ -89,7 +93,8 @@ class ClassicReadProvider:
                 )
             except asyncio.CancelledError:
                 raise
-            except Exception:
+            except Exception as exc:
+                trace.log_failure(exc)
                 failed_ids.append(email_id)
                 continue
             body_bytes = len(email.body.encode("utf-8"))
@@ -134,6 +139,7 @@ class ClassicReadProvider:
         command: DownloadAttachmentCommand,
         account: ReadAccountSnapshot,
     ) -> AttachmentPayload:
+        trace = begin_provider_call("fetch_attachment")
         try:
             result = await self._handler.incoming_client.fetch_attachment(
                 command.email_id,
@@ -145,7 +151,8 @@ class ClassicReadProvider:
             raise
         except (PermissionError, ValueError):
             raise
-        except Exception:
+        except Exception as exc:
+            trace.log_failure(exc)
             raise ReadProviderError("provider_failure: attachment download failed") from None
         content = result["content"]
         if not isinstance(content, bytes):

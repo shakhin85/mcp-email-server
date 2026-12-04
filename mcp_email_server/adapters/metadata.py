@@ -31,19 +31,22 @@ from mcp_email_server.emails.classic import (
     MetadataPayloadTooLargeError,
 )
 from mcp_email_server.emails.models import EmailMetadata, EmailMetadataPageResponse
+from mcp_email_server.emails.provider_call_trace import begin_provider_call
 from mcp_email_server.metadata_index import MetadataIndex, MetadataIndexError
 
 _T = TypeVar("_T")
 
 
 async def _bounded_provider_call(awaitable: Awaitable[_T]) -> _T:
+    trace = begin_provider_call("metadata")
     try:
         return await awaitable
     except asyncio.CancelledError:
         raise
     except (MetadataPayloadTooLargeError, MetadataProviderObservationError, MetadataQueryTooBroadError):
         raise
-    except Exception:
+    except Exception as exc:
+        trace.log_failure(exc)
         raise MetadataProviderError("provider_failure: metadata provider request failed") from None
 
 
