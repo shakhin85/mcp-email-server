@@ -15,6 +15,7 @@ from mcp_email_server.application.limits import (
     validate_serialized_result,
 )
 from mcp_email_server.application.metadata import RuntimeMode
+from mcp_email_server.emails.provider_call_trace import await_provider_call
 
 MutationStatus = Literal["succeeded", "failed", "unknown"]
 MutationProviderPurpose = Literal["incoming", "outgoing", "sent-copy"]
@@ -40,8 +41,7 @@ class RecipientPolicyDeniedError(PermissionError):
 
 
 async def _bounded_provider_effect(operation: Awaitable[ProviderResultT]) -> ProviderResultT:
-    async with asyncio.timeout(APPLICATION_LIMITS.provider_timeout_seconds):
-        return await operation
+    return await await_provider_call(operation, APPLICATION_LIMITS.provider_timeout_seconds)
 
 
 @dataclass(frozen=True)

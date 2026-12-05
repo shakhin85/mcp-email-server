@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import time
+from collections.abc import Awaitable
 from contextvars import ContextVar
+from typing import TypeVar
 
 import aioimaplib
 from aioimaplib.aioimaplib import IMAP4ClientProtocol
@@ -59,3 +62,17 @@ def begin_provider_call(operation: str) -> ProviderCallTrace:
 
 def current_provider_call() -> ProviderCallTrace | None:
     return _current_trace.get()
+
+
+ProviderResultT = TypeVar("ProviderResultT")
+
+
+async def await_provider_call(operation: Awaitable[ProviderResultT], timeout_seconds: float) -> ProviderResultT:
+    try:
+        async with asyncio.timeout(timeout_seconds):
+            return await operation
+    except TimeoutError as exc:
+        trace = current_provider_call()
+        if trace is not None:
+            trace.log_failure(exc)
+        raise

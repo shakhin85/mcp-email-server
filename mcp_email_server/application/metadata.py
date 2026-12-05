@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Awaitable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -14,6 +13,7 @@ from mcp_email_server.application.limits import (
 )
 from mcp_email_server.config import sender_allowed
 from mcp_email_server.emails.models import EmailMetadata, EmailMetadataPageResponse, MailboxInfo
+from mcp_email_server.emails.provider_call_trace import await_provider_call
 from mcp_email_server.log import logger
 
 RuntimeMode = Literal["legacy", "managed"]
@@ -39,8 +39,7 @@ class MetadataProviderError(RuntimeError):
 
 async def _bounded_provider_call(operation: Awaitable[ProviderResultT]) -> ProviderResultT:
     try:
-        async with asyncio.timeout(APPLICATION_LIMITS.provider_timeout_seconds):
-            return await operation
+        return await await_provider_call(operation, APPLICATION_LIMITS.provider_timeout_seconds)
     except TimeoutError:
         raise MetadataProviderError("provider request timed out") from None
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from functools import partial
 
 import aioimaplib
@@ -12,6 +13,10 @@ from loguru import logger
 from mcp_email_server.adapters.metadata import ClassicMetadataProvider
 from mcp_email_server.adapters.mutations import ClassicMutationProvider
 from mcp_email_server.adapters.reads import ClassicReadProvider
+from mcp_email_server.application import metadata as metadata_application
+from mcp_email_server.application import mutations as mutations_application
+from mcp_email_server.application import reads as reads_application
+from mcp_email_server.application.limits import APPLICATION_LIMITS
 from mcp_email_server.application.metadata import (
     ListEmailMetadataQuery,
     MetadataAccountSnapshot,
@@ -112,12 +117,12 @@ async def _imap_server(failing_command: str, failure: str) -> AsyncIterator[int]
             writer.close()
 
 
-def _handler(port: int) -> ClassicEmailHandler:
+def _handler(port: int, command_timeout_seconds: float = COMMAND_TIMEOUT_SECONDS) -> ClassicEmailHandler:
     incoming = EmailServer(user_name=USER_NAME, password=PASSWORD, host="127.0.0.1", port=port, use_ssl=False)
     handler = ClassicEmailHandler(
         EmailSettings(account_name="work", full_name="Private Name", email_address=USER_NAME, incoming=incoming)
     )
-    handler.incoming_client.imap_class = partial(aioimaplib.IMAP4, timeout=COMMAND_TIMEOUT_SECONDS)
+    handler.incoming_client.imap_class = partial(aioimaplib.IMAP4, timeout=command_timeout_seconds)
     return handler
 
 
@@ -219,5 +224,74 @@ async def test_search_timeout_is_not_a_lost_connection(failure_records: list[str
 async def test_successful_call_logs_no_failure(failure_records: list[str]) -> None:
     async with _imap_server("NOOP", "hang") as port:
         assert await _mailboxes(_handler(port)) == []
+
+    assert failure_records == []
+
+
+APPLICATION_TIMEOUT_SECONDS = 0.2
+SLOW_COMMAND_TIMEOUT_SECONDS = 2.0
+APPLICATION_DEADLINES = [
+    pytest.param(
+        metadata_application,
+        metadata_application._bounded_provider_call,
+        _metadata,
+        "STATUS",
+        "metadata",
+        MetadataProviderError,
+        id="metadata",
+    ),
+    pytest.param(
+        mutations_application,
+        mutations_application._bounded_provider_effect,
+        _mutation,
+        "SELECT",
+        "mutation",
+        TimeoutError,
+        id="mutation",
+    ),
+    pytest.param(
+        reads_application,
+        reads_application._bounded_provider_call,
+        _mailboxes,
+        "LIST",
+        "list_mailboxes",
+        ReadProviderError,
+        id="reads",
+    ),
+]
+ApplicationDeadline = Callable[[Awaitable[object]], Awaitable[object]]
+
+
+@pytest.mark.parametrize(("module", "deadline", "call", "command", "operation", "error_type"), APPLICATION_DEADLINES)
+async def test_application_deadline_is_logged_with_its_stage(
+    monkeypatch: pytest.MonkeyPatch,
+    module: object,
+    deadline: ApplicationDeadline,
+    call: ProviderCall,
+    command: str,
+    operation: str,
+    error_type: type[Exception],
+    failure_records: list[str],
+) -> None:
+    limits = replace(APPLICATION_LIMITS, provider_timeout_seconds=APPLICATION_TIMEOUT_SECONDS)
+    monkeypatch.setattr(module, "APPLICATION_LIMITS", limits)
+    async with _imap_server(command, "hang") as port:
+        with pytest.raises(error_type):
+            await deadline(call(_handler(port, SLOW_COMMAND_TIMEOUT_SECONDS)))
+
+    record = _only_record(failure_records)
+    assert f"operation={operation} error=TimeoutError stage={command.lower()} connection_lost=False" in record
+    assert float(record.rsplit("elapsed_seconds=", 1)[1]) >= APPLICATION_TIMEOUT_SECONDS
+
+
+async def test_client_cancellation_is_not_logged_as_provider_failure(failure_records: list[str]) -> None:
+    async with _imap_server("STATUS", "hang") as port:
+        request = asyncio.create_task(
+            metadata_application._bounded_provider_call(_metadata(_handler(port, SLOW_COMMAND_TIMEOUT_SECONDS)))
+        )
+        await asyncio.sleep(APPLICATION_TIMEOUT_SECONDS)
+        request.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await request
 
     assert failure_records == []

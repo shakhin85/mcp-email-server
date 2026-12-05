@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Awaitable
 from dataclasses import dataclass
 from typing import Protocol, TypeVar
@@ -23,6 +22,7 @@ from mcp_email_server.emails.models import (
     EmailContentBatchResponse,
     MailboxInfo,
 )
+from mcp_email_server.emails.provider_call_trace import await_provider_call
 from mcp_email_server.log import logger
 
 MAX_CONTENT_EMAIL_IDS = APPLICATION_LIMITS.content_email_ids
@@ -31,8 +31,7 @@ ProviderResultT = TypeVar("ProviderResultT")
 
 async def _bounded_provider_call(operation: Awaitable[ProviderResultT]) -> ProviderResultT:
     try:
-        async with asyncio.timeout(APPLICATION_LIMITS.provider_timeout_seconds):
-            return await operation
+        return await await_provider_call(operation, APPLICATION_LIMITS.provider_timeout_seconds)
     except TimeoutError:
         raise ReadProviderError("provider request timed out") from None
 
