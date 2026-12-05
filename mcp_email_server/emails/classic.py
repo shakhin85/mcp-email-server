@@ -2397,7 +2397,7 @@ class EmailClient:
             finally:
                 await imap.logout()
         except Exception as exc:
-            logger.warning(f"Parent lookup failed for {message_id}: {exc}")
+            logger.warning(f"Parent lookup failed: error={type(exc).__name__}")
             return None
 
     def compose_message(  # noqa: C901

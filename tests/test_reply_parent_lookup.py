@@ -6,6 +6,7 @@ from email.policy import default
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
+from loguru import logger
 
 from mcp_email_server.adapters.mutations import ClassicMutationProvider
 from mcp_email_server.app import save_to_mailbox, send_email
@@ -200,3 +201,21 @@ def test_non_ascii_display_names_keep_addresses_readable() -> None:
 def test_recipient_value_without_exactly_one_address_is_rejected(value: str) -> None:
     with pytest.raises(ValueError, match="exactly one email address"):
         _handler().incoming_client.compose_message([value, "plain@example.test"], "Subject", "Body")
+
+
+async def test_failed_parent_lookup_logs_only_the_error_type() -> None:
+    provider_text = "PROVIDER_TEXT_SENTINEL"
+    records: list[str] = []
+    sink_id = logger.add(lambda message: records.append(str(message)), format="{message}", level="DEBUG")
+    client = _handler().incoming_client
+    try:
+        with patch.object(client, "_connect_imap", AsyncMock(side_effect=ConnectionResetError(provider_text))):
+            assert await client._lookup_parent(PARENT_ID) is None
+    finally:
+        logger.remove(sink_id)
+
+    log = "".join(records)
+    assert "ConnectionResetError" in log
+    assert PARENT_ID not in log
+    assert "parent@example.test" not in log
+    assert provider_text not in log
